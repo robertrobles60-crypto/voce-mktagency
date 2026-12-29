@@ -1,0 +1,183 @@
+Build a full-screen, single-scene hero for "Gamer" -- a global branding and digital design agency. The entire experience lives inside one `h-screen` viewport (no scroll sections): a mouse-scrubbed background video, a giant layered display title, a header with a slide-over menu, two info blocks, and several floating interactive widgets (ambient glow studio, sound toggle, project configurator modal, AI chat drawer). Use React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (via `@tailwindcss/vite`) + `motion` (Framer Motion v12, imported from `motion/react`) + `lucide-react`. Dark, coral-accented, high-tech editorial aesthetic.
+
+Ensure you follow these precise architecture and styling instructions -- do NOT replace the `motion` animations, the Web Audio synth, or the mouse-scrub video logic with CSS-only approximations, `<audio>` files, or any other library.
+
+1. Dependencies (exact)
+
+```json
+"react": "^19.0.1",
+"react-dom": "^19.0.1",
+"motion": "^12.23.24",
+"lucide-react": "^0.546.0",
+"tailwindcss": "^4.1.14",
+"@tailwindcss/vite": "^4.1.14",
+"@vitejs/plugin-react": "^5.0.4",
+"vite": "^6.2.3",
+"typescript": "~5.8.2"
+```
+
+2. Fonts & Global CSS (`src/index.css`)
+
+```css
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Outfit", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  --color-coral: #ff5733;
+  --color-orange-glow: #ff4500;
+
+  --animate-pulse-slow: pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-float: float 6s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+.grid-bg {
+  background-size: 50px 50px;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+}
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: #000000; }
+::-webkit-scrollbar-thumb { background: #222222; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #444444; }
+```
+
+`--color-coral: #ff5733` is the single accent reused across every button, glow, icon and border.
+
+3. Asset URLs (use exactly these)
+
+- **Background video** (mouse-scrubbed, NOT autoplay): `https://d8j0ntlcm91z4.cloudfront.net/user_3Bd1EO6EIHxSqCgleKKy9qZ3l1v/hf_20260708_013819_edaa01af-a48e-49c8-a167-17787c36d012.mp4`
+- **Client avatars** (3 Unsplash portraits, add `referrerPolicy="no-referrer"` to each `<img>`):
+  1. `https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80`
+  2. `https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=80&q=80`
+  3. `https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=80&q=80`
+
+4. Root Layout (`HeroScene.tsx`)
+
+Create a `HeroScene` component owning all shared state: `ambientGlowColor` (default `"rgba(255, 87, 51, 0.45)"`), `glowSize` (40-150, default `80`), `glowIntensity` (0.5-2.0, default `1`), `isProjectOpen`, `isChatOpen`, `showGlowControls`, plus `containerRef`, `videoRef`, `videoDuration` state and `nextTargetTimeRef` for the scrub (section 5).
+
+Root container: `relative h-screen bg-black text-white font-sans overflow-hidden flex flex-col justify-between selection:bg-coral selection:text-black`, with `ref={containerRef}` and `onMouseMove` bound to the scrub handler.
+
+Layer stack (back to front):
+1. `z-0` ambient layer (`absolute inset-0 overflow-hidden pointer-events-none`): a `.grid-bg opacity-60 mix-blend-overlay` overlay, two animated glow blobs (below), and a `bg-gradient-to-t from-black via-transparent to-black opacity-90` vignette.
+2. `z-5` -- giant `GamerTitle`, absolutely positioned `inset-x-0 top-[18%] md:top-[15%] lg:top-[12%]`, `select-none pointer-events-none`, layered UNDER the video.
+3. `z-10` -- the `<video>` itself, `mix-blend-screen` so it glows over the black/title beneath it.
+4. `z-20` -- page content: `Header` on top; bottom hero area is a `max-w-7xl mx-auto px-6 md:px-12 grid grid-cols-1 lg:grid-cols-12 gap-8 pb-4 items-end` grid -- `LeftInfoBlock` in `lg:col-span-6 xl:col-span-7`, `RightInfoBlock` in `lg:col-span-6 xl:col-span-5 flex justify-end`.
+5. `z-40` -- floating widgets: Ambient Studio (bottom-right) and `SoundToggle` (bottom-left).
+6. `z-50` -- `ProjectModal` and `ChatDrawer`, both `AnimatePresence`-gated.
+
+**Glow blobs**: render two `motion.div`s, both `rounded-full filter` with inline `background: radial-gradient(circle, ${ambientGlowColor} 0%, rgba(0,0,0,0) 70%)`, sized via inline `width`/`height` and scaled via inline `transform`:
+- Left: `absolute left-0 top-[20%] blur-[100px]`, size `${55 * glowIntensity}%`, `transform: translate(-25%, 15%) scale(${glowSize / 100})`, `animate={{ scale: [1, 1.05, 1], opacity: [0.7, 0.85, 0.7] }}`, `transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}`.
+- Right: `absolute right-0 top-[25%] blur-[110px]`, size `${50 * glowIntensity}%`, `transform: translate(25%, -10%) scale(${glowSize / 100})`, `animate={{ scale: [1, 1.1, 1], opacity: [0.75, 0.9, 0.75] }}`, `transition={{ duration: 10, repeat: Infinity, ease: "easeInOut", delay: 1 }}`.
+
+5. Background Video (with mouse-scrub -- CRITICAL logic)
+
+Video element: `muted playsInline preload="auto"`, class `absolute inset-0 w-full h-full object-cover opacity-95 mix-blend-screen pointer-events-none z-10`, with a `<source>` pointing at the video URL above. It must NEVER autoplay.
+
+- In `onLoadedMetadata`, `onDurationChange` AND `onCanPlay`: if `video.duration` is a finite number, store it in `videoDuration` state. In `onLoadedMetadata` additionally call `video.pause()` and set `video.currentTime = 0` so it sits paused at frame 0.
+- Implement `handleMouseMove` on the root container. Read `duration = videoDuration || video.duration`; if falsy, `NaN` or `Infinity`, fall back to `4.0`. Compute `percentage = (e.clientX - rect.left) / rect.width` from `containerRef.getBoundingClientRect()`. Map the comfortable zone [0.1, 0.9] of the container width to [0, 1] of the video: `progress = (percentage - 0.1) / 0.8`, then clamp with `Math.max(0, Math.min(1, progress))`. Compute `maxSeekableTime = Math.max(0, duration - 0.05)` (the -0.05 avoids the native browser stall at the exact final frame) and `targetTime = clampedProgress * maxSeekableTime`.
+- If `video.seeking` is true, store `targetTime` in `nextTargetTimeRef.current` instead of seeking; otherwise set `video.currentTime = targetTime` directly.
+- Implement `handleSeeked` bound to the video's `onSeeked` event: if `nextTargetTimeRef.current` is not null, consume it (set it back to null) and apply it as the new `video.currentTime`. This drains exactly one queued seek per completed seek, preventing seek-flooding when the mouse moves faster than the browser can decode.
+
+6. `GamerTitle.tsx` -- giant layered wordmark
+
+Wrap in a `motion.div` with `containerVariants` (`hidden: { opacity: 0 }`, `visible` with `staggerChildren: 0.15, delayChildren: 0.1`), `initial="hidden" animate="visible"`, class `relative w-full max-w-7xl mx-auto px-6 md:px-12 pt-4 md:pt-6 pb-2 select-none`. Inside, a `flex flex-col md:flex-row items-stretch justify-between relative` row with a `hidden md:block` absolute center divider (`left-1/2 w-[1px] bg-gradient-to-b from-transparent via-white/10 to-transparent`).
+
+Give every child `itemVariants`: `hidden: { opacity: 0, y: 40, filter: "blur(10px)" }` -> `visible: { opacity: 1, y: 0, filter: "blur(0px)", transition: { type: "spring", damping: 18, stiffness: 100 } }`.
+
+- Left half: label `"2025"` (`text-xs font-mono tracking-[0.25em] text-white/40 mb-1 ml-2 uppercase`) above `<h1>GA</h1>`.
+- Right half (right-aligned on md+): label `"800+ Happy Clients"` (same style, `tracking-[0.2em] mr-2`) above `<h1>ER</h1>`.
+- Both `<h1>`: `text-[18vw] sm:text-[15vw] md:text-[16vw] lg:text-[18vw] font-display font-extrabold text-white leading-none tracking-tighter`.
+
+7. `Header.tsx` -- top bar + slide-over menu
+
+Bar: `relative z-50 flex items-center justify-between w-full px-6 py-4 md:px-12 bg-black/40 backdrop-blur-md border-b border-white/5`.
+
+- **Left**: a "Menu" pill button (`Menu` icon + text, `px-4 py-2 border rounded-full border-white/10 hover:border-coral/50 bg-white/5 hover:bg-white/10`) that opens the drawer. Beside it (`hidden lg:flex`), a live NYC clock pill (`text-xs font-mono text-white/50 bg-white/5 px-4 py-2 rounded-full` with a pulsing coral `Clock` icon): implement a `useEffect` that formats `new Date()` with `Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })`, runs immediately and then every 1000ms via `setInterval`, cleaned up with `clearInterval`. Render `"/ New York, USA - {currentTime}"` (fallback `"10:36 AM"`).
+- **Center** (absolutely centered): the caret logo -- an 8x8 `<svg viewBox="0 0 100 100">` with `text-coral fill-current filter drop-shadow-[0_0_8px_rgba(255,87,51,0.6)]`, scaling to 110% on group hover, containing exactly these two paths: `M50 22 L22 55 L38 55 L50 41 L62 55 L78 55 Z` and `M50 48 L32 70 L44 70 L50 61 L56 70 L68 70 Z` (second one `opacity-80`).
+- **Right**: a round location-pin button (`w-10 h-10 rounded-full bg-white/5 border border-white/10`) that toggles a tooltip on click AND shows it on hover (`onMouseEnter`/`onMouseLeave`). The tooltip is an `AnimatePresence`-gated `motion.div` (`initial={{ opacity: 0, y: 10, scale: 0.95 }}`, animate to neutral, exit back), `absolute right-0 mt-3 w-72 p-5 bg-black/95 border border-white/10 rounded-2xl backdrop-blur-xl`, containing: a `Globe` icon in a coral badge, `"Gamer Headquarters"`, `"5th Avenue, Manhattan, NY 10010"`, a coral phone row `"+1 (212) 555-0199"`, and a mono footer row `"LAT: 40.7128° N"` / `"LNG: 74.0060° W"`. Then a `"Chat With Us"` pill (`hidden md:flex`, arrow in a small circle that turns coral on hover) opening the chat drawer, and a `"Start Now"` button (`px-6 py-2.5 rounded-full bg-gradient-to-r from-coral to-[#ff3b0f] hover:from-[#ff6d4d] hover:to-coral font-semibold text-sm shadow-lg shadow-coral/15 active:scale-95`) opening the project modal.
+
+**Slide-over menu** (`AnimatePresence`): a fade backdrop (`fixed inset-0 bg-black/80 backdrop-blur-md z-50`, closes on click) plus a panel `motion.div` sliding in with `initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }}` and `transition={{ type: "spring", damping: 25, stiffness: 180 }}`, class `fixed top-0 left-0 bottom-0 w-full max-w-md bg-black border-r border-white/10 z-50 p-8 md:p-12 flex flex-col justify-between`. Contents:
+- Header row: same caret SVG (6x6) + `"GAMER"` (`font-display font-bold tracking-wider text-lg`) + a close `X` button.
+- An ambient-glow picker card (`bg-white/5 border border-white/5 rounded-xl`) titled `"CUSTOMIZE BACKGROUND AMBIENT GLOW"` (mono, with a `Sparkles` icon using class `animate-spin-slow`): 4 swatch buttons wired to `setAmbientGlowColor` -- `"Default (Orange)" rgba(255, 87, 51, 0.45)`, `"Neon Rose" rgba(255, 0, 128, 0.45)`, `"Cyber Purple" rgba(138, 43, 226, 0.45)`, `"Atomic Green" rgba(57, 255, 20, 0.4)`. The active swatch gets `border-white scale-110`, the rest `opacity-65 hover:opacity-100`.
+- Nav list: map over `[{ label: "Home", tag: "Index" }, { label: "Our Works", tag: "Case Studies" }, { label: "Agency Services", tag: "Design & Tech" }, { label: "Gamer Lab", tag: "Web3 & AI" }, { label: "Contact Us", tag: "Get in touch" }]`, each item a `motion.div` with `initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.1 }}`. Render the label at `text-3xl md:text-4xl font-display font-semibold text-white/80`, shifting `translate-x-2` and brightening on hover, plus a `// {tag}` mono coral caption that fades in on item hover.
+- Footer: `"© 2026 GAMER agency."` / `"All design credits recreated."` (`text-xs text-white/40 font-mono`).
+
+8. `LeftInfoBlock.tsx`
+
+- **Avatar pill**: the 3 avatar `<img>`s (28px circles, `border-2 border-black`, overlapped with `-space-x-2.5`) + `"800+ Happy Clients"` + one amber filled `Star`, inside `bg-white/5 border border-white/10 rounded-full px-3 py-1.5 w-fit`.
+- **Headline** stacked in 3 rows of `text-4xl md:text-5xl lg:text-6xl font-display font-extrabold tracking-tight leading-none uppercase`: `"Helped"` / `"Launch >"` (the `>` in coral) followed inline by the digit counter / `"Products"` + a pulsing `"(Scroll Down)"` mono caption (`text-[10px] tracking-[0.2em] animate-pulse`).
+- **Digit counter (Nixie-tube style)**: keep `productCount` state starting at `108`; clicking the counter group increments it (`title="Click to increment count!"`). Derive `displayDigits` in a `useEffect`: `[...productCount.toString().padStart(3, "0").split(""), "+"]`. Render inside `AnimatePresence mode="popLayout"`, one `motion.div` per character keyed `` `${index}-${digit}` `` with `initial={{ y: 15, opacity: 0, rotateX: -70 }} animate={{ y: 0, opacity: 1, rotateX: 0 }} exit={{ y: -15, opacity: 0, rotateX: 70 }}` and `transition={{ type: "spring", damping: 12, stiffness: 120 }}`. Each cell: `w-8 h-10 md:w-9 md:h-12 bg-black border border-white/15 rounded-lg overflow-hidden` with a horizontal 1px `bg-white/20` line at mid-height, a vertical 1px `bg-white/5` line at center, a blurred `bg-coral/5` inner glow, and the character in `font-mono font-bold` with `drop-shadow-[0_0_8px_rgba(255,255,255,0.4)]`.
+- **Buttons row**: `"Start Now"` (same coral gradient pill as the header) + `"Chat With Us"` (outline pill with the small arrow circle), opening modal and drawer respectively.
+
+9. `RightInfoBlock.tsx`
+
+- Paragraph: `"Gamer is a global branding and digital design agency focus on building digital products & services."` (`text-sm md:text-base text-white/70 font-light leading-relaxed`).
+- `"How we can help you?"` toggle link (coral, uppercase, `border-b border-coral`, `ChevronRight` that rotates 90° when open). Gate the panel with `AnimatePresence`: `motion.div` animating `{ opacity: 0, height: 0 }` <-> `{ opacity: 1, height: "auto" }`, `transition={{ duration: 0.3 }}`, `overflow-hidden`, listing two services with coral icon badges: `Laptop` **"Digital Brand Identity"** -- "Creating world-class tech-forward branding systems, graphic collateral, and guidelines." and `Cpu` **"Fullstack Design & Dev"** -- "Building custom high-performance web applications, mobile platforms, and Web3 solutions."
+- **Contact card** (`p-5 md:p-6 bg-black/60 border border-white/10 rounded-[2rem] backdrop-blur-xl overflow-hidden`, with a blurred coral corner glow): header `"Contact by Email"` + pulsing `Sparkles`, subcopy `"Enter your email and we will contact you soon!"`.
+  - Track `activeTab: "none" | "x" | "mail" | "lock"`. Render 3 toggle circles (`w-8 h-8 rounded-full`): coral `X` (also clears the email field), `Mail`, `Lock`. Clicking the active one returns to `"none"`. Under them, an `AnimatePresence mode="wait"` mono message panel (`initial={{ opacity: 0, y: -5 }}`): x → `"✓ Email field has been reset. Ready to input."`; mail → `"✉ Our direct office mail: hello@gameragency.design"`; lock → `"🛡 GDPR protected. Your data will never be shared with third parties."`
+  - Email form: rounded-full input (placeholder `"Your Email"`, focus ring coral; red border + ring when in error) with a circular coral submit button tucked inside on the right (`Send` icon rotated -12°). On submit, validate `email.includes("@") && email.length >= 5`; on failure set an `isError` flag for 2000ms and show `"⚠ Please enter a valid email address"` (`text-red-400 font-mono animate-bounce`).
+  - On valid submit swap the whole card body via `AnimatePresence mode="wait"` to a success state (`initial={{ opacity: 0, scale: 0.9 }}`): green check circle (`animate-bounce`), `"Request Received!"`, `"Our branding strategist will reach out to you within the next 2 hours. Keep an eye on your inbox!"`, and a `"Send another message"` coral underlined reset link. Clear the email field 1500ms after submitting.
+
+10. Ambient Studio controller (fixed bottom-right)
+
+`fixed bottom-6 right-6 z-40`. A round `Sliders` toggle button (coral-filled and `scale-105` when open). Above it, `AnimatePresence`-gate a `motion.div` panel (`initial={{ opacity: 0, scale: 0.9, y: 10 }}`, animate to neutral, exit back), `p-5 bg-black/95 border border-white/10 rounded-2xl w-64 backdrop-blur-xl`, titled `"Ambient Light Studio"` with a `RefreshCw` reset button that restores color/size/intensity defaults. Contents:
+- `"CHOOSE AMBIENT COLOR"`: 5 swatches wired to `setAmbientGlowColor` -- `rgba(255, 87, 51, 0.45)` coral, `rgba(255, 69, 0, 0.45)` red-orange, `rgba(138, 43, 226, 0.45)` purple, `rgba(0, 191, 255, 0.45)` blue, `rgba(57, 255, 20, 0.45)` green. Active swatch: `border-white scale-110`.
+- `"GLOW RADIUS"` range input: min 40, max 150, bound to `glowSize`, `accent-coral`, current value shown as `{glowSize}%`.
+- `"INTENSITY / RANGE"` range input: min 0.5, max 2.0, step 0.1, bound to `glowIntensity`, value shown as `{glowIntensity.toFixed(1)}x`.
+
+11. `SoundToggle.tsx` -- Web Audio ambient synth (fixed bottom-left)
+
+`fixed bottom-6 left-6 z-40`: a pill button that starts/stops a generative drone. Implement `startSynth()` with the Web Audio API (keep refs `audioCtxRef`, `oscillatorsRef`, `gainNodeRef`):
+- Create an `AudioContext` (fall back to `webkitAudioContext`). Create a master `GainNode` with `gain.setValueAtTime(0.02, ctx.currentTime)` (very soft) connected to `ctx.destination`. Create a `BiquadFilter` with `type = "lowpass"` and `frequency.setValueAtTime(450, ctx.currentTime)`, connected to the master gain.
+- Map over the chord frequencies `[110.0, 146.83, 196.0, 293.66]` (G-major-ish drone). For each: create a sine `OscillatorNode` at that frequency; create an LFO oscillator at `0.1 + Math.random() * 0.1` Hz feeding a `GainNode` with gain `3 + Math.random() * 3`, and connect that LFO gain into `osc.frequency` (slow detune sweep for a chorus effect); connect the oscillator into the lowpass filter; `lfo.start(); osc.start();`. Store all oscillators in `oscillatorsRef`.
+- Implement `stopSynth()`: call `osc.stop()` on every stored oscillator (each wrapped in try/catch), empty the ref, and `ctx.close()` if the context state isn't `"closed"`. Also stop all oscillators in the unmount cleanup of a `useEffect`.
+- Button states: OFF shows `VolumeX` + `"SOUND FX"` (`text-white/50` outline pill); ON shows a bouncing `Volume2`, `"AMBIENT: ON"`, and 3 tiny coral equalizer bars (`w-[1.5px]`, heights 8/12/6px, `animate-pulse` with `animationDelay` 100/300/500ms), pill restyled `bg-coral/10 border-coral text-coral`. Button `title`: `"Unmute ambient synthesizer"` / `"Mute ambient synthesizer"`.
+
+12. `ProjectModal.tsx`
+
+`AnimatePresence`-gated full-screen overlay (`fixed inset-0 z-50`, fade backdrop `bg-black/90 backdrop-blur-md`, closes on click) + centered panel `motion.div` with `initial={{ opacity: 0, scale: 0.95, y: 20 }}` and `transition={{ type: "spring", damping: 25, stiffness: 200 }}`, class `w-full max-w-2xl bg-[#090909] border border-white/10 rounded-[2.5rem] p-6 md:p-10 max-h-[90vh] overflow-y-auto`.
+
+Form content: mono coral kicker `"Project Configurator"` with `Sparkles`; heading `"Tell us about your project"`; subcopy `"We will analyze your preferences and get back to you with custom proposals."`. Then:
+- `"What service(s) do you require? *"` -- 4 multi-select cards (2-col grid on sm+), toggling ids in a `selectedServices` array; selected style `bg-coral/10 border-coral` with a coral check circle: **Brand Identity** ("Logo, guidelines, and assets"), **Web Design & Dev** ("High fidelity custom coded sites"), **Web3 Integration** ("Smart contracts & tokenomics"), **Mobile Apps** ("iOS/Android premium products").
+- `"Expected Budget Range"` (current value echoed in coral mono): a 4-button group `["<$5K", "$5K - $10K", "$10K - $25K", "$25K+"]`, default `"$10K - $25K"`, active button `bg-white text-black`.
+- `"Your Name *"` (placeholder `"e.g. Alex"`, required) and `"Company / Organization"` (placeholder `"e.g. Acme Corp"`) inputs; `"Brief description of your requirements"` textarea (placeholder `"Tell us a bit about your brand, timeline, or idea..."`).
+- Footer: `"Cancel"` + `"Submit Setup"` (coral gradient, `disabled` until at least one service is selected AND name is filled, `disabled:opacity-40`).
+
+On submit show a success state (`motion.div`, `initial={{ opacity: 0, scale: 0.95 }}`): bouncing green check in a circle, `"Project Configured Successfully!"`, and this message interpolating live state: `Thanks for choosing Gamer, {name}! Our project director will review your configuration for {selected service labels joined with ", "} with a budget of {budgetRange} and generate a detailed scope document.` plus a white `"Awesome, Close Window"` pill that resets all fields and closes.
+
+13. `ChatDrawer.tsx`
+
+`AnimatePresence`-gated right drawer: fade backdrop (`bg-black/70 backdrop-blur-sm z-50`) + panel sliding with `initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }}`, `transition={{ type: "spring", damping: 26, stiffness: 220 }}`, class `fixed top-0 right-0 bottom-0 w-full max-w-md bg-[#080808] border-l border-white/10 z-50 flex flex-col justify-between`.
+
+- Header: a `Compass` icon (class `animate-spin-slow`) in a coral badge with a pulsing green online dot, `"Gamer AI Assistant"` + `Sparkles`, caption `"SUPPORT BOT // ONLINE"` (mono), close `X`.
+- This is a **scripted** bot -- do NOT wire any real AI API. Seed `messages` with one bot message: `"Hi! I'm Gamer AI. How can I help you co-create your next digital brand, platform, or Web3 design experience today?"` (timestamp `"Just now"`).
+- Implement `handleSend(text)`: append the user message (timestamp via `toLocaleTimeString` with 2-digit hour/minute), clear the input, set `isTyping = true`, then after a 1000ms `setTimeout` append the bot reply chosen by keyword-matching the lowercased input:
+  - contains `"service"` or `"provide"` → `"We specialize in Digital Branding, High-Performance Front-ends (React/Vite/Tailwind v4), UX/UI Craftsmanship, Web3/DApp design & development, and custom Mobile Applications."`
+  - contains `"location"`, `"headquarter"` or `"where"` → `"Gamer has headquarters situated in Manhattan, New York, USA. Feel free to hover on the location icon in the navigation bar to see coordinates and details!"`
+  - contains `"timeline"`, `"time"` or `"long"` → `"Standard design sprints take 2-4 weeks. Full stack digital product design and production usually ranges from 6 to 12 weeks depending on scale."`
+  - contains `"proposal"`, `"start"` or `"how do i"` → `"Simply click 'Start Now' in the header to use our interactive project config tool, or write your email in the bottom-right Contact card. We will call you!"`
+  - otherwise → `"That sounds fascinating! Our team specializes in exactly that. To get started, I suggest clicking the 'Start Now' button to fill out a 1-minute project scope proposal so our director can evaluate it and call you back."`
+- While `isTyping`, show a `"Gamer Bot is writing..."` bubble with 3 bouncing dots (`animate-bounce`, delays 0/150/300ms).
+- Bubbles: bot left-aligned `bg-white/[0.04] rounded-2xl rounded-tl-none border border-white/5`; user right-aligned `bg-coral rounded-2xl rounded-tr-none`; each with a mono caption row (`Laptop` icon + "Gamer Bot" / `User` icon + "You" + timestamp).
+- While `messages.length < 3`, show 4 suggested-question pills that call `handleSend` directly: `"What services does Gamer provide?"`, `"Where is the headquarters located?"`, `"What is the average project timeline?"`, `"How do I start a proposal?"`.
+- Auto-scroll: keep a `messagesEndRef` sentinel div at the bottom and call `messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })` in a `useEffect` watching `[messages, isTyping]`.
+- Input row: rounded-full text input (placeholder `"Ask me anything..."`) with a circular coral `Send` submit button inside, disabled while empty.
+
+14. Key Technical Details
+
+- No routing, no backend, no real AI calls -- `ProjectModal` and `ChatDrawer` are fully client-side simulations.
+- `ambientGlowColor`, `glowSize` and `glowIntensity` live in `HeroScene` and are shared by the two glow blobs, the floating Ambient Studio panel AND the swatches inside the slide-over menu -- changing them anywhere updates all consumers.
+- The video never autoplays: it sits paused at frame 0 until the cursor moves, and the seek queueing (`nextTargetTimeRef` consumed in `onSeeked`) is what keeps the scrub smooth instead of stutter-stepping.
+- Typography split: `font-display` (Outfit, extrabold) for every large headline/number, `font-sans` (Inter) for body copy, `font-mono` (JetBrains Mono) for all caption/label/technical text (timestamps, coordinates, tags).
+- The coral accent is always the `--color-coral` token (`text-coral`, `bg-coral`, `border-coral`, gradients `from-coral to-[#ff3b0f]`) -- never a second accent color.
